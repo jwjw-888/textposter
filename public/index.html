@@ -65,7 +65,9 @@
   .tools{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
   .tools button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font:14px var(--sans);color:var(--ink);cursor:pointer}
   .tools button .hl{background:linear-gradient(transparent 55%,#ffd84d 55%,#ffd84d 92%,transparent 92%)}
-  .tools small{font-size:12px;color:var(--muted)}
+  .tools small{font-size:12px;color:var(--muted);flex-basis:100%}
+  .convlbl{font-size:13px;color:var(--muted)}
+  .tools button:disabled{opacity:.4;cursor:default}
   .linkbtn{border:0;background:none;padding:0;font:13px var(--sans);color:var(--accent);text-decoration:underline;cursor:pointer}
   .fstatus{font-size:12px;color:var(--muted);margin:-4px 0 0 72px;min-height:16px}
   .check{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;user-select:none}
@@ -129,6 +131,13 @@
         <button type="button" id="ulBtn"><span class="hl">马克笔</span> 强调</button>
         <small id="ulTip">先选取正文里的字再按；再按一次可取消</small>
         <span class="count" id="count" style="margin:0 0 0 auto">0 字</span>
+      </div>
+      <div class="tools">
+        <span class="convlbl">简繁转换</span>
+        <button type="button" id="toTrad">简 → 繁</button>
+        <button type="button" id="toSimp">繁 → 简</button>
+        <button type="button" id="convUndo" disabled>还原</button>
+        <small id="convTip">标题和正文一起转换；繁体会用台湾常用的词</small>
       </div>
     </section>
 
@@ -239,7 +248,7 @@ const DB = {
 function registerCustom(rec){
   FONTS['u:'+rec.id] = {name:rec.name, family:'TPU'+rec.id, buf:rec.buf, custom:true, stack:`"TPU${rec.id}",${SANS}`};
 }
-const RATIOS = { '3:4':[1080,1440], '1:1':[1080,1080], '9:16':[1080,1920] };
+const RATIOS = { '3:4':[1080,1440], '1:1':[1080,1080], '9:16':[1080,1920], '16:9':[1920,1080] };
 const ALIGNS = { justify:'两端', left:'靠左', center:'居中' };
 const COLORS = [null,'#2b2620','#5b3a29','#ffffff','#b23a3a','#2f4f86'];
 const MARK_COLORS = [null,'#ffd84d','#ffb3b3','#a8e0cf','#b5ccff','#e2c39a','#d6c0ff'];
@@ -796,6 +805,60 @@ $('modalDl').onclick = () => saveImages([modalIdx]);
 if (isIOS) { $('modalDl').textContent = '存这张'; $('modalTip').textContent = '长按图片可以「加入照片」，或按「存这张」→「储存影像」'; }
 $('dlAll').onclick = () => saveImages(canvases.map((_, i) => i));
 
+/* ---------- 简繁转换（字典按需载入，约 370 KB，压缩后） ---------- */
+const CONV = {};
+function loadConv(name){
+  if (!CONV[name]) CONV[name] = fetch(`data/${name}.json`).then(r => { if (!r.ok) throw new Error(name); return r.json(); })
+    .catch(err => { delete CONV[name]; throw err; });
+  return CONV[name];
+}
+function convRun(text, d){
+  const chars = Array.from(text), out = []; let i = 0;
+  while (i < chars.length) {
+    let hit = false;
+    for (let L = Math.min(d.n, chars.length - i); L >= 2; L--) {
+      const s = chars.slice(i, i + L).join('');
+      if (Object.prototype.hasOwnProperty.call(d.p, s)) { out.push(d.p[s]); i += L; hit = true; break; }
+    }
+    if (!hit) { const ch = chars[i]; out.push(Object.prototype.hasOwnProperty.call(d.c, ch) ? d.c[ch] : ch); i++; }
+  }
+  return out.join('');
+}
+async function toTraditional(text){
+  const [a, b] = await Promise.all([loadConv('s2t'), loadConv('tw')]);
+  return convRun(convRun(text, a), b);   // 第一步：简 → 繁；第二步：台湾用词
+}
+async function toSimplified(text){
+  const [a, b] = await Promise.all([loadConv('twrev'), loadConv('t2s')]);
+  return convRun(convRun(text, a), b);   // 第一步：台湾用词 → 标准；第二步：繁 → 简
+}
+let convUndo = null;
+async function doConvert(dir){
+  const ti = $('title'), ta = $('body');
+  const before = {title: ti.value, body: ta.value};
+  const tip = $('convTip');
+  if (!before.title.trim() && !before.body.trim()) { tip.textContent = '请先输入文字'; return; }
+  tip.textContent = '转换中…';
+  try {
+    const f = dir === 't' ? toTraditional : toSimplified;
+    const nt = await f(before.title), nb = await f(before.body);
+    ti.value = st.title = nt; ta.value = st.body = nb;
+    convUndo = before; $('convUndo').disabled = false;
+    tip.textContent = dir === 't' ? '已转成繁体（台湾用词）。可以按「还原」' : '已转成简体。可以按「还原」';
+    update();
+  } catch (err) { tip.textContent = '转换资料载入失败，请检查网络后再试一次'; }
+}
+$('toTrad').onclick = () => doConvert('t');
+$('toSimp').onclick = () => doConvert('s');
+$('convUndo').onclick = () => {
+  if (!convUndo) return;
+  $('title').value = st.title = convUndo.title; $('body').value = st.body = convUndo.body;
+  convUndo = null; $('convUndo').disabled = true; $('convTip').textContent = '已还原'; update();
+};
+/* 自己打字后，就不能再还原（以免盖掉新打的字） */
+$('body').addEventListener('input', () => { convUndo = null; $('convUndo').disabled = true; });
+$('title').addEventListener('input', () => { convUndo = null; $('convUndo').disabled = true; });
+
 /* 马克笔强调按钮：在选取的文字前后加 / 去掉 __ */
 $('ulBtn').addEventListener('pointerdown', e => e.preventDefault());   // 不让文字框失去选取
 $('ulBtn').onclick = () => {
@@ -848,7 +911,7 @@ for (const k of ['titleSize','titleGap','fontSize','lineHeight']) {
   $(k).value = st[k]; show();
   $(k).addEventListener('input', e => { st[k] = +e.target.value; show(); update(); });
 }
-seg($('ratio'), {'3:4':'3:4 小红书','1:1':'1:1 方形','9:16':'9:16 竖屏'}, 'ratio');
+seg($('ratio'), {'3:4':'3:4 小红书','1:1':'1:1 方形','9:16':'9:16 竖屏','16:9':'16:9 横版'}, 'ratio');
 seg($('align'), ALIGNS, 'align');
 buildAllSwatches();
 (async () => {
