@@ -337,6 +337,21 @@ const TPLS = [
       else { c.fillStyle = '#161616'; c.fillRect(0,0,W,H); }
   }},
 ];
+/* 内置底图：图片预先载入，载入后自动重画 */
+function photoTpl(id, name, file, base, text, accent){
+  const img = new Image(); img.src = 'bg/' + file;
+  img.onload = () => { try { render(); } catch(e){} };
+  return {id, name, image:true, base, text, accent, bg(c,W,H){
+    c.fillStyle = base; c.fillRect(0,0,W,H);
+    if (img.complete && img.naturalWidth){ const sc = Math.max(W/img.naturalWidth, H/img.naturalHeight), w = img.naturalWidth*sc, h = img.naturalHeight*sc;
+      c.drawImage(img,(W-w)/2,(H-h)/2,w,h); }
+  }};
+}
+TPLS.push(
+  photoTpl('dotsYellow', '红点黄底', 'dots-yellow.jpg', '#ffe81a', '#1f1a14', '#ff5a1f'),
+  photoTpl('dotsBlue', '蓝点', 'dots-blue.jpg', '#a8dcf7', '#13243d', '#ffd84d'),
+  photoTpl('dotsGreen', '绿点', 'dots-green.jpg', '#3ccf6a', '#0e2a18', '#ffd84d'),
+);
 function rays(c,W,H,cx,cy,n,colors){                       // 放射状色块
   const R = Math.hypot(W,H), step = Math.PI*2/n;
   for (let i=0;i<n;i++){ const col = colors[i%colors.length]; if (!col) continue;
