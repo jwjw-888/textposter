@@ -267,7 +267,6 @@ function lin(ctx,W,H,a,b){ const g=ctx.createLinearGradient(0,0,W,H); g.addColor
 
 /* 每个模板：base = 默认底色；bg(c,W,H,底色,是否自订) 画背景 */
 const TPLS = [
-  {id:'cream', name:'奶油纸', base:'#f6efe0', text:'#3b3226', accent:'#d9b273', bg(c,W,H,b){ fill(c,W,H,b); grain(c,W,H,.10,'#8a6a3a'); }},
   {id:'sticky', name:'便签', base:'#fff1a6', text:'#3d3418', accent:'#f2b600', top:180, bg(c,W,H,b){
       fill(c,W,H,b);
       const g=c.createLinearGradient(W*.55,H*.55,W,H); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(120,90,0,.10)'); c.fillStyle=g; c.fillRect(0,0,W,H);
@@ -282,21 +281,11 @@ const TPLS = [
       fill(c,W,H,b); c.strokeStyle='rgba(60,90,90,.12)'; c.lineWidth=2; const s=54;
       c.beginPath(); for(let x=s/2;x<W;x+=s){c.moveTo(x,0);c.lineTo(x,H);} for(let y=s/2;y<H;y+=s){c.moveTo(0,y);c.lineTo(W,y);} c.stroke();
   }},
-  {id:'peach', name:'蜜桃', base:'#ffe6e3', text:'#5a2e2e', accent:'#ff9d9d', bg(c,W,H,b,custom){ custom ? fill(c,W,H,b) : lin(c,W,H,'#ffe6e3','#ffd6bf'); grain(c,W,H,.06,'#a0503a'); }},
-  {id:'sky', name:'晴空', base:'#e0ecff', text:'#24324a', accent:'#9dbcff', bg(c,W,H,b,custom){ custom ? fill(c,W,H,b) : lin(c,W,H,'#e0ecff','#f0e4ff'); grain(c,W,H,.05,'#40507a'); }},
-  {id:'matcha', name:'抹茶', base:'#e5ecd8', text:'#2f3b27', accent:'#b9d08f', bg(c,W,H,b){ fill(c,W,H,b); grain(c,W,H,.08,'#4d6234'); }},
-  {id:'letter', name:'信纸', base:'#fbf6ec', text:'#4a3b2a', accent:'#e2c79c', bg(c,W,H,b){
-      fill(c,W,H,b); grain(c,W,H,.07,'#8a6a3a');
-      c.strokeStyle='#c4a378'; c.lineWidth=3; c.strokeRect(38,38,W-76,H-76); c.lineWidth=1.5; c.strokeRect(52,52,W-104,H-104);
-  }},
   {id:'night', name:'夜读', base:'#1d1e21', text:'#ece6d9', accent:'#a3843f', bg(c,W,H,b){
       fill(c,W,H,b); const g=c.createRadialGradient(W/2,H*.35,50,W/2,H*.35,H*.8);
       g.addColorStop(0,'rgba(255,240,210,.10)'); g.addColorStop(1,'rgba(0,0,0,0)'); c.fillStyle=g; c.fillRect(0,0,W,H);
       grain(c,W,H,.08,'#ffffff');
   }},
-  {id:'plain', name:'纯白', base:'#ffffff', text:'#222222', accent:'#ffe066', bg(c,W,H,b){ fill(c,W,H,b); }},
-
-  /* ---- 漫画 / 复古风格（全部用程序画，不用外部图片） ---- */
   {id:'vintage', name:'复古星框', base:'#fbf2cf', text:'#23395b', accent:'#eba79c', left:110, top:180, bottom:200, foot:150, bg(c,W,H,b){
       const B = 66;
       fill(c,W,H,'#efe2b4');
@@ -333,25 +322,6 @@ const TPLS = [
       rays(c,W,H,W/2,H/2,48,['rgba(215,135,0,.16)',null]);
       halftone(c,0,0,W,H,18,'rgba(235,95,40,.38)',(x,y)=>1.6+2.2*Math.min(1,Math.hypot(x-W/2,y-H/2)/(H*.55)));
       spikes(c,W,H,W/2,H/2,70,'rgba(185,105,0,.55)',H*.38,4);
-  }},
-  {id:'comicRed', name:'漫画红', base:'#e5301f', text:'#ffffff', accent:'#ffd84d', top:220, bottom:210, bg(c,W,H,b){
-      const g = c.createLinearGradient(0,0,0,H); g.addColorStop(0,b); g.addColorStop(1,'#ff7a26');
-      c.fillStyle = g; c.fillRect(0,0,W,H);
-      halftone(c,0,0,W,H,22,'rgba(255,255,255,.13)',()=>6.5);
-      const panel = (pts, rayFrom) => {                                // 角落的漫画格子
-        c.save(); c.beginPath(); pts.forEach(([x,y],i)=> i? c.lineTo(x,y) : c.moveTo(x,y)); c.closePath(); c.clip();
-        fill(c,W,H,'#ffd21f'); spikes(c,W,H,rayFrom[0],rayFrom[1],40,'rgba(240,150,0,.7)',60,8);
-        c.restore();
-        c.lineJoin = 'round';
-        c.beginPath(); c.moveTo(...pts[0]); c.lineTo(...pts[pts.length-1]);
-        c.strokeStyle = '#1b1b1b'; c.lineWidth = 46; c.stroke(); c.strokeStyle = '#ffffff'; c.lineWidth = 30; c.stroke();
-      };
-      panel([[W*.42,0],[W,0],[W,H*.17]],[W,0]);
-      panel([[0,H*.83],[0,H],[W*.58,H]],[0,H]);
-      c.strokeStyle='#1b1b1b'; c.lineWidth=12;                          // 格子分隔线
-      c.beginPath(); c.moveTo(W*.74,0); c.lineTo(W*.86,H*.09); c.moveTo(W*.24,H); c.lineTo(W*.12,H*.92); c.stroke();
-      c.strokeStyle='#ffffff'; c.lineWidth=6; c.stroke();
-      for (const [x,y,r] of [[44,560,26],[70,640,20],[36,700,16],[W-44,H-560,26],[W-70,H-640,20],[W-36,H-700,16]]) star(c,x,y,r,'#ffe14d','#a32014');
   }},
   {id:'legal', name:'黄色横线', base:'#fdf6a3', text:'#1f2a44', accent:'#8fbcff', left:150, ruled:'rgba(40,110,180,.75)', ruledFull:true, bg(c,W,H,b){
       fill(c,W,H,b); c.fillStyle = '#d9534f'; c.fillRect(118,0,3,H);
@@ -411,11 +381,14 @@ const tplById = id => TPLS.find(t=>t.id===id) || IMGS[id] || TPLS[0];
 const DEFAULTS = {
   title:'把日子过成喜欢的样子',
   body:'不用急着变成别人期待的样子。\n\n慢慢来，按自己的节奏，把每一件小事做好：早上给自己泡一杯热茶，下班路上看一眼晚霞，睡前写下今天值得开心的三件事。\n\n生活不会一下子变好，但会在这些小小的坚持里，一点一点亮起来。',
-  tpl:'cream', font:'sans', ratio:'3:4', align:'justify', fontSize:50, titleSize:72, titleGap:0.4, padTop:null, padBottom:null, lineHeight:1.8, titleFont:'', titleColor:null, markColor:null, ulColor:null,
+  tpl:'legal', font:'sans', ratio:'3:4', align:'justify', fontSize:50, titleSize:72, titleGap:0.4, padTop:null, padBottom:null, lineHeight:1.8, titleFont:'', titleColor:null, markColor:null, ulColor:null,
   color:null, bg:null, indent:false, marker:true, showDate:false,
 };
 let st = {...DEFAULTS};
 try { const s = JSON.parse(localStorage.getItem('textposter') || 'null'); if (s) st = {...DEFAULTS, ...s}; } catch(e){}
+/* 已移除的模板，旧的设定自动改用「黄色横线」 */
+const GONE_TPLS = ['cream','peach','sky','matcha','letter','plain','comicRed'];
+if (GONE_TPLS.includes(st.tpl)) st.tpl = 'legal';
 function save(){ try { localStorage.setItem('textposter', JSON.stringify(st)); } catch(e){} }
 
 /* ---------- 排版 ---------- */
@@ -633,7 +606,7 @@ function buildTplThumbs(){
         e.stopPropagation();
         if (!confirm('删除这张底图？')) return;
         await DB.del(t.dbId, 'images').catch(()=>{});
-        delete IMGS[t.id]; if (st.tpl === t.id) st.tpl = 'cream';
+        delete IMGS[t.id]; if (st.tpl === t.id) st.tpl = 'legal';
         buildTplThumbs(); update();
       };
       b.appendChild(x);
@@ -917,7 +890,7 @@ buildAllSwatches();
 (async () => {
   try { for (const rec of await DB.all()) registerCustom(rec); } catch(e){}
   try { for (const rec of await DB.all('images')) await registerImage(rec).catch(()=>{}); } catch(e){}
-  if (st.tpl.startsWith('img:') && !IMGS[st.tpl]) st.tpl = 'cream';
+  if (st.tpl.startsWith('img:') && !IMGS[st.tpl]) st.tpl = 'legal';
   if (!FONTS[st.font]) st.font = 'sans';
   if (st.titleFont && !FONTS[st.titleFont]) st.titleFont = '';
   buildFonts();
