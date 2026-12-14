@@ -155,6 +155,8 @@
       <div class="row"><span>对齐</span><div class="seg" id="align"></div></div>
       <div class="row"><span>上留白</span><input type="range" id="padTop" min="30" max="320" step="5"><b class="val" id="padTopV"></b></div>
       <div class="row"><span>下留白</span><input type="range" id="padBottom" min="30" max="320" step="5"><b class="val" id="padBottomV"></b></div>
+      <div class="row"><span>左留白</span><input type="range" id="padLeft" min="20" max="400" step="5"><b class="val" id="padLeftV"></b></div>
+      <div class="row"><span>右留白</span><input type="range" id="padRight" min="20" max="400" step="5"><b class="val" id="padRightV"></b></div>
       <div class="row" style="margin-top:-4px"><span></span><button type="button" class="linkbtn" id="padReset">留白恢复模板预设</button></div>
 
       <h3 class="sub">标题</h3>
@@ -413,7 +415,7 @@ const tplById = id => TPLS.find(t=>t.id===id) || IMGS[id] || TPLS[0];
 const DEFAULTS = {
   title:'把日子过成喜欢的样子',
   body:'不用急着变成别人期待的样子。\n\n慢慢来，按自己的节奏，把每一件小事做好：早上给自己泡一杯热茶，下班路上看一眼晚霞，睡前写下今天值得开心的三件事。\n\n生活不会一下子变好，但会在这些小小的坚持里，一点一点亮起来。',
-  tpl:'legal', font:'sans', ratio:'3:4', align:'justify', fontSize:50, titleSize:72, titleGap:0.4, padTop:null, padBottom:null, lineHeight:1.8, titleFont:'', titleColor:null, markColor:null, ulColor:null, titleStroke:0, titleStrokeColor:null, bodyStroke:0, bodyStrokeColor:null,
+  tpl:'legal', font:'sans', ratio:'3:4', align:'justify', fontSize:50, titleSize:72, titleGap:0.4, padTop:null, padBottom:null, padLeft:null, padRight:null, lineHeight:1.8, titleFont:'', titleColor:null, markColor:null, ulColor:null, titleStroke:0, titleStrokeColor:null, bodyStroke:0, bodyStrokeColor:null,
   color:null, bg:null, indent:false, marker:true, showDate:false,
 };
 let st = {...DEFAULTS};
@@ -472,7 +474,7 @@ function wrap(ctx, text, maxW, indentW){
 
 function layout(st, W, H){
   const tpl = tplById(st.tpl);
-  const pad = {l: tpl.left || 100, r:100, t: st.padTop ?? (tpl.top || 150), b: st.padBottom ?? (tpl.bottom || 130)};
+  const pad = {l: st.padLeft ?? (tpl.left || 100), r: st.padRight ?? 100, t: st.padTop ?? (tpl.top || 150), b: st.padBottom ?? (tpl.bottom || 130)};
   const cw = W - pad.l - pad.r, avail = H - pad.t - pad.b;
   const fs = st.fontSize, lh = fs * st.lineHeight;
   const tfs = st.titleSize, tlh = tfs * 1.35;
@@ -920,9 +922,12 @@ function syncPad(){
   const t = st.padTop ?? (tpl.top || 150), b = st.padBottom ?? (tpl.bottom || 130);
   $('padTop').value = t; $('padTopV').textContent = t;
   $('padBottom').value = b; $('padBottomV').textContent = b;
+  const l = st.padLeft ?? (tpl.left || 100), r = st.padRight ?? 100;
+  $('padLeft').value = l; $('padLeftV').textContent = l;
+  $('padRight').value = r; $('padRightV').textContent = r;
 }
-for (const k of ['padTop','padBottom']) $(k).addEventListener('input', e => { st[k] = +e.target.value; $(k+'V').textContent = st[k]; update(); });
-$('padReset').onclick = () => { st.padTop = st.padBottom = null; syncPad(); update(); };
+for (const k of ['padTop','padBottom','padLeft','padRight']) $(k).addEventListener('input', e => { st[k] = +e.target.value; $(k+'V').textContent = st[k]; update(); });
+$('padReset').onclick = () => { st.padTop = st.padBottom = st.padLeft = st.padRight = null; syncPad(); update(); };
 for (const k of ['titleSize','titleGap','fontSize','lineHeight']) {
   const show = () => $(k+'V').textContent = k === 'lineHeight' ? (+st[k]).toFixed(2) : k === 'titleGap' ? (+st[k]).toFixed(1) : st[k];
   $(k).value = st[k]; show();
