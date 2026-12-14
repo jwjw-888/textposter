@@ -326,6 +326,11 @@ const TPLS = [
   {id:'legal', name:'黄色横线', base:'#fdf6a3', text:'#1f2a44', accent:'#8fbcff', left:150, ruled:'rgba(40,110,180,.75)', ruledFull:true, bg(c,W,H,b){
       fill(c,W,H,b); c.fillStyle = '#d9534f'; c.fillRect(118,0,3,H);
   }},
+  {id:'darktex', name:'暗黑刮痕', image:true, base:'#161616', text:'#f2ede4', accent:'#ffd84d', bg(c,W,H){
+      if (DARK_BG.complete && DARK_BG.naturalWidth){ const sc = Math.max(W/DARK_BG.naturalWidth, H/DARK_BG.naturalHeight), w = DARK_BG.naturalWidth*sc, h = DARK_BG.naturalHeight*sc;
+        c.fillStyle = '#161616'; c.fillRect(0,0,W,H); c.drawImage(DARK_BG,(W-w)/2,(H-h)/2,w,h); }
+      else { c.fillStyle = '#161616'; c.fillRect(0,0,W,H); }
+  }},
 ];
 function rays(c,W,H,cx,cy,n,colors){                       // 放射状色块
   const R = Math.hypot(W,H), step = Math.PI*2/n;
@@ -347,6 +352,11 @@ function star(c,x,y,r,color,stroke){
   c.beginPath(); for (let i=0;i<10;i++){ const a=-Math.PI/2+i*Math.PI/5, rr=i%2? r*.45 : r; c.lineTo(x+Math.cos(a)*rr, y+Math.sin(a)*rr); }
   c.closePath(); if (stroke){ c.strokeStyle=stroke; c.lineWidth=r*.22; c.lineJoin='round'; c.stroke(); } c.fillStyle=color; c.fill();
 }
+
+/* 内置底图：暗黑刮痕 */
+const DARK_BG = new Image();
+DARK_BG.src = 'bg/dark-texture.jpg';
+DARK_BG.onload = () => { try { render(); } catch(e){} };
 
 /* 自己上传的底图 */
 const IMGS = {};
@@ -600,7 +610,7 @@ function buildTplThumbs(){
     drawPage(ctx, s, 1080, 1440, layout(s, 1080, 1440), 0);
     b.appendChild(c); b.append(t.name);
     b.onclick = () => { st.tpl = t.id; box.querySelectorAll('.tpl').forEach(x=>x.classList.remove('on')); b.classList.add('on'); syncPad(); update(); };
-    if (t.image) {
+    if (t.image && t.dbId) {
       const x = document.createElement('span'); x.className = 'x'; x.textContent = '✕'; x.title = '删除这张底图';
       x.onclick = async e => {
         e.stopPropagation();
