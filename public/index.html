@@ -167,6 +167,8 @@
       <div class="row"><span>标示笔</span><div class="swatches" id="mcolors"></div></div>
       <div class="row"><span>描边</span><input type="range" id="titleStroke" min="0" max="20" step="0.5"><b class="val" id="titleStrokeV"></b></div>
       <div class="row"><span>描边颜色</span><div class="swatches" id="tstroke"></div></div>
+      <div class="row"><span>底线</span><input type="range" id="titleUl" min="0" max="30" step="1"><b class="val" id="titleUlV"></b></div>
+      <div class="row"><span>底线颜色</span><div class="swatches" id="tul"></div></div>
 
       <h3 class="sub">正文</h3>
       <div class="row" style="align-items:flex-start"><span style="padding-top:6px">字体</span><div class="seg" id="font"></div></div>
@@ -178,6 +180,8 @@
       <div class="row"><span>马克笔</span><div class="swatches" id="ucolors"></div></div>
       <div class="row"><span>描边</span><input type="range" id="bodyStroke" min="0" max="20" step="0.5"><b class="val" id="bodyStrokeV"></b></div>
       <div class="row"><span>描边颜色</span><div class="swatches" id="bstroke"></div></div>
+      <div class="row"><span>底线</span><input type="range" id="bodyUl" min="0" max="30" step="1"><b class="val" id="bodyUlV"></b></div>
+      <div class="row"><span>底线颜色</span><div class="swatches" id="bul"></div></div>
       <div class="checks">
         <label class="check"><input type="checkbox" id="indent">首行缩进</label>
         <label class="check"><input type="checkbox" id="marker">标题马克笔</label>
@@ -258,6 +262,7 @@ const RATIOS = { '3:4':[1080,1440], '1:1':[1080,1080], '9:16':[1080,1920], '16:9
 const ALIGNS = { justify:'两端', left:'靠左', center:'居中' };
 const COLORS = [null,'#2b2620','#5b3a29','#ffffff','#b23a3a','#2f4f86'];
 const MARK_COLORS = [null,'#ffd84d','#ffb3b3','#a8e0cf','#b5ccff','#e2c39a','#d6c0ff'];
+const UL_LINE_COLORS = ['#e0302a','#222222','#ffffff','#2f4f86','#ffd84d','#2e9e5b'];
 const STROKE_COLORS = [null,'#ffffff','#2b2620','#b23a3a','#2f4f86','#ffd84d'];
 const UL_COLORS = [null,'#ffd84d','#ffb3b3','#a8e0cf','#b5ccff','#e2c39a','#d6c0ff'];
 
@@ -418,7 +423,7 @@ const tplById = id => TPLS.find(t=>t.id===id) || IMGS[id] || TPLS[0];
 const DEFAULTS = {
   title:'把日子过成喜欢的样子',
   body:'不用急着变成别人期待的样子。\n\n慢慢来，按自己的节奏，把每一件小事做好：早上给自己泡一杯热茶，下班路上看一眼晚霞，睡前写下今天值得开心的三件事。\n\n生活不会一下子变好，但会在这些小小的坚持里，一点一点亮起来。',
-  tpl:'legal', font:'sans', ratio:'3:4', align:'justify', fontSize:50, titleSize:72, titleGap:0.4, padTop:null, padBottom:null, padLeft:null, padRight:null, lineHeight:1.8, titleFont:'', titleColor:null, markColor:null, ulColor:null, titleStroke:0, titleStrokeColor:null, bodyStroke:0, bodyStrokeColor:null,
+  tpl:'legal', font:'sans', ratio:'3:4', align:'justify', fontSize:50, titleSize:72, titleGap:0.4, padTop:null, padBottom:null, padLeft:null, padRight:null, lineHeight:1.8, titleFont:'', titleColor:null, markColor:null, ulColor:null, titleStroke:0, titleStrokeColor:null, bodyStroke:0, bodyStrokeColor:null, titleUl:0, titleUlColor:'#e0302a', bodyUl:0, bodyUlColor:'#e0302a',
   color:null, bg:null, indent:false, marker:true, showDate:false,
 };
 let st = {...DEFAULTS};
@@ -511,7 +516,7 @@ function layout(st, W, H){
   return {pages, pad, cw, fs, lh, tfs, tlh};
 }
 
-function drawLine(ctx, line, x0, yMid, maxW, align, fs, ulColor, stroke){
+function drawLine(ctx, line, x0, yMid, maxW, align, fs, ulColor, stroke, under){
   const total = line.toks.reduce((s,t)=>s+t.w,0);
   const avail = maxW - line.indent;
   let x = x0 + line.indent, gap = 0;
@@ -539,10 +544,46 @@ function drawLine(ctx, line, x0, yMid, maxW, align, fs, ulColor, stroke){
     }
     ctx.fillStyle = fill;
   }
+  if (under && under.w > 0 && line.toks.length) {    // 底线：在字的下方，马克笔之后、字之前
+    const last = line.toks.length - 1;
+    brushUnderline(ctx, xs[0] - fs*0.04, xs[last] + line.toks[last].w + fs*0.04, yMid + fs*0.5, under.w, under.c, Math.round(yMid*7 + xs[0]));
+  }
   line.toks.forEach((t, i) => ctx.fillText(t.t, xs[i], yMid));
   return {x0: align==='center' ? x0 + (maxW-total)/2 : x0 + line.indent, w: total + gap * Math.max(0,line.toks.length-1)};
 }
 
+/* 毛笔底线：沿横线画一笔，起笔饱满、收笔拖尾变细，表面有细笔触纹理 */
+function brushUnderline(ctx, x0, x1, y, thick, color, seed){
+  let sd = seed >>> 0 || 1; const R = () => ((sd = (sd*1664525 + 1013904223) >>> 0) / 4294967296);
+  const N = Math.max(10, Math.round((x1-x0)/6)), pts = [];
+  for (let i=0;i<=N;i++){
+    const t = i/N, x = x0 + (x1-x0)*t;
+    const press = Math.pow(1 - Math.pow(t,1.6), 0.6)*0.85 + 0.15;
+    const wob = Math.sin(t*4.1+seed)*thick*0.06 + Math.sin(t*11.3+seed*2)*thick*0.03;
+    const j = 1 + Math.sin(t*23+seed)*0.06;
+    pts.push({x, y: y + wob, h: thick/2 * (0.25 + 0.75*press) * j});
+  }
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  pts.forEach((p,i)=> i ? ctx.lineTo(p.x, p.y - p.h) : ctx.moveTo(p.x, p.y - p.h));
+  for (let i=pts.length-1;i>=0;i--) ctx.lineTo(pts[i].x, pts[i].y + pts[i].h);
+  ctx.closePath(); ctx.fill();
+  // 笔触纹理：几道细线，一亮一暗，断断续续
+  for (let k=0; k<6; k++){
+    const off = (R()-0.5) * thick * 0.8;
+    const a = Math.floor(R()*N*0.5), b = Math.min(N, a + Math.floor(N*(0.25+R()*0.45)));
+    ctx.lineWidth = Math.max(1, thick*0.08) * (0.6 + R()*0.8);
+    ctx.strokeStyle = k % 2 ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.18)';
+    ctx.beginPath();
+    for (let i=a; i<=b; i++){ const p = pts[i]; i===a ? ctx.moveTo(p.x, p.y + off) : ctx.lineTo(p.x, p.y + off); }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/* 底线：粗细 0 表示关闭；颜色预设红色 */
+function ulOf(w, c){ return w > 0 ? {w, c: c || '#e0302a'} : null; }
 /* 描边：粗细 0 表示不描边；颜色没选时自动用与字色相反的颜色 */
 function strokeOf(w, c, textHex){
   if (!(w > 0)) return null;
@@ -592,11 +633,11 @@ function drawPage(ctx, st, W, H, L, pi){
         ctx.fillRect(x - 6, top + tlh/2 + tfs*0.08, total + 12, tfs*0.42);
       }
       ctx.fillStyle = tcolor;
-      drawLine(ctx, it.line, pad.l, top + tlh/2, cw, align, tfs, ul, strokeOf(st.titleStroke, st.titleStrokeColor, tcolor));
+      drawLine(ctx, it.line, pad.l, top + tlh/2, cw, align, tfs, ul, strokeOf(st.titleStroke, st.titleStrokeColor, tcolor), ulOf(st.titleUl, st.titleUlColor));
     } else if (it.kind === 'body') {
       ctx.font = fontStr(400, fs, st.font);
       ctx.fillStyle = color;
-      drawLine(ctx, it.line, pad.l, top + lh/2, cw, st.align, fs, ul, strokeOf(st.bodyStroke, st.bodyStrokeColor, color));
+      drawLine(ctx, it.line, pad.l, top + lh/2, cw, st.align, fs, ul, strokeOf(st.bodyStroke, st.bodyStrokeColor, color), ulOf(st.bodyUl, st.bodyUlColor));
     }
   }
 
@@ -713,6 +754,8 @@ function buildAllSwatches(){
   buildSwatches('bgColors', BG_COLORS, 'bg', '模板原本的底色');
   buildSwatches('tstroke', STROKE_COLORS, 'titleStrokeColor', '自动（与字色相反）');
   buildSwatches('bstroke', STROKE_COLORS, 'bodyStrokeColor', '自动（与字色相反）');
+  buildSwatches('tul', UL_LINE_COLORS, 'titleUlColor', '');
+  buildSwatches('bul', UL_LINE_COLORS, 'bodyUlColor', '');
 }
 
 /* 字体按钮：内建 + 网站附带 + 自己上传的 */
@@ -937,7 +980,7 @@ for (const k of ['titleSize','titleGap','fontSize','lineHeight']) {
   $(k).value = st[k]; show();
   $(k).addEventListener('input', e => { st[k] = +e.target.value; show(); update(); });
 }
-for (const k of ['titleStroke','bodyStroke']) {
+for (const k of ['titleStroke','bodyStroke','titleUl','bodyUl']) {
   const show = () => $(k+'V').textContent = st[k] > 0 ? st[k] : '关';
   $(k).value = st[k]; show();
   $(k).addEventListener('input', e => { st[k] = +e.target.value; show(); update(); });
