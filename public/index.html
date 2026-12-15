@@ -129,6 +129,7 @@
       <textarea id="body" placeholder="在这里输入或粘贴文字，换行会保留；空一行就是段落间距。字多了会自动分成好几张。"></textarea>
       <div class="tools">
         <button type="button" id="ulBtn"><span class="hl">马克笔</span> 强调</button>
+        <button type="button" id="ulLineBtn">加底线</button>
         <small id="ulTip">先选取正文里的字再按；再按一次可取消</small>
         <span class="count" id="count" style="margin:0 0 0 auto">0 字</span>
       </div>
@@ -450,17 +451,22 @@ function wrap(ctx, text, maxW, indentW){
     while (cur.length && /^\s+$/.test(cur[cur.length-1].t)) { curW -= cur.pop().w; }
     lines.push({toks:cur, indent: lines.length===0 ? indentW : 0, last});
   };
-  // __文字__ = 底线强调
-  const toks = [], parts = text.split('__');
-  parts.forEach((seg, i) => {
-    const em = i % 2 === 1 && i < parts.length - 1;
-    if (i % 2 === 1 && !em) seg = '__' + seg;          // 没有成对的 __ 就照原样显示
-    for (const t of (seg.match(TOKEN_RE) || [])) {
+  // __文字__ = 马克笔强调；~~文字~~ = 底线（只加在选取的字上）
+  const toks = [];
+  const pushSeg = (str, em, ul) => {
+    for (const t of (str.match(TOKEN_RE) || [])) {
       const w = ctx.measureText(t).width;
-      if (w > maxW * 0.9 && t.length > 1) { for (const ch of t) toks.push({t:ch, w:ctx.measureText(ch).width, em}); }
-      else toks.push({t, w, em});
+      if (w > maxW * 0.9 && t.length > 1) { for (const ch of t) toks.push({t:ch, w:ctx.measureText(ch).width, em, ul}); }
+      else toks.push({t, w, em, ul});
     }
-  });
+  };
+  const MARK_RE = /__([\s\S]*?)__|~~([\s\S]*?)~~/g; let pos = 0, mm;
+  while ((mm = MARK_RE.exec(text))) {
+    pushSeg(text.slice(pos, mm.index), false, false);
+    if (mm[1] !== undefined) pushSeg(mm[1], true, false); else pushSeg(mm[2], false, true);
+    pos = mm.index + mm[0].length;
+  }
+  pushSeg(text.slice(pos), false, false);
   for (const tok of toks) {
     const isSpace = /^\s+$/.test(tok.t);
     if (isSpace && cur.length === 0) continue;
@@ -516,7 +522,7 @@ function layout(st, W, H){
   return {pages, pad, cw, fs, lh, tfs, tlh};
 }
 
-function drawLine(ctx, line, x0, yMid, maxW, align, fs, ulColor, stroke, under){
+function drawLine(ctx, line, x0, yMid, maxW, align, fs, ulColor, stroke, under, markUnder){
   const total = line.toks.reduce((s,t)=>s+t.w,0);
   const avail = maxW - line.indent;
   let x = x0 + line.indent, gap = 0;
@@ -527,12 +533,7 @@ function drawLine(ctx, line, x0, yMid, maxW, align, fs, ulColor, stroke, under){
   }
   const xs = []; let cx = x;
   for (const t of line.toks) { xs.push(cx); cx += t.w + gap; }
-  // 顺序：描边 → 马克笔（盖住描边）→ 字
-  if (stroke && stroke.w > 0) {                     // 描边：先画外框，再盖上字
-    ctx.lineJoin = 'round'; ctx.lineWidth = stroke.w * 2; ctx.strokeStyle = stroke.c;
-    line.toks.forEach((t, i) => ctx.strokeText(t.t, xs[i], yMid));
-  }
-  if (ulColor) {                                    // 先画马克笔再画字
+  if (ulColor) {                                    // 马克笔（在描边下面）
     const fill = ctx.fillStyle; ctx.fillStyle = ulColor;
     const th = fs * 1.12, uy = yMid - fs * 0.56, ext = fs * 0.1;     // 整个字都盖住
     for (let i = 0; i < line.toks.length; i++) {
@@ -544,9 +545,23 @@ function drawLine(ctx, line, x0, yMid, maxW, align, fs, ulColor, stroke, under){
     }
     ctx.fillStyle = fill;
   }
-  if (under && under.w > 0 && line.toks.length) {    // 底线：在字的下方，马克笔之后、字之前
+  if (stroke && stroke.w > 0) {                     // 描边：盖在马克笔上面
+    ctx.lineJoin = 'round'; ctx.lineWidth = stroke.w * 2; ctx.strokeStyle = stroke.c;
+    line.toks.forEach((t, i) => ctx.strokeText(t.t, xs[i], yMid));
+  }
+  if (under && under.w > 0 && line.toks.length) {    // 整行底线（标题用）
     const last = line.toks.length - 1;
     brushUnderline(ctx, xs[0] - fs*0.04, xs[last] + line.toks[last].w + fs*0.04, yMid + fs*0.5, under.w, under.c, Math.round(yMid*7 + xs[0]));
+  }
+  if (markUnder && markUnder.w > 0) {                // 只在选取的字下面加底线（正文用）
+    const n = line.toks.length; let i = 0;
+    while (i < n) {
+      if (!line.toks[i].ul) { i++; continue; }
+      let j = i; while (j + 1 < n && line.toks[j+1].ul) j++;
+      while (j > i && /^\s+$/.test(line.toks[j].t)) j--;
+      brushUnderline(ctx, xs[i] - fs*0.02, xs[j] + line.toks[j].w + fs*0.02, yMid + fs*0.5, markUnder.w, markUnder.c, Math.round(yMid*7 + xs[i]));
+      i = j + 1;
+    }
   }
   line.toks.forEach((t, i) => ctx.fillText(t.t, xs[i], yMid));
   return {x0: align==='center' ? x0 + (maxW-total)/2 : x0 + line.indent, w: total + gap * Math.max(0,line.toks.length-1)};
@@ -637,7 +652,7 @@ function drawPage(ctx, st, W, H, L, pi){
     } else if (it.kind === 'body') {
       ctx.font = fontStr(400, fs, st.font);
       ctx.fillStyle = color;
-      drawLine(ctx, it.line, pad.l, top + lh/2, cw, st.align, fs, ul, strokeOf(st.bodyStroke, st.bodyStrokeColor, color), ulOf(st.bodyUl, st.bodyUlColor));
+      drawLine(ctx, it.line, pad.l, top + lh/2, cw, st.align, fs, ul, strokeOf(st.bodyStroke, st.bodyStrokeColor, color), null, ulOf(st.bodyUl, st.bodyUlColor));
     }
   }
 
@@ -830,14 +845,14 @@ function render(){
     d.onclick = () => openModal(i);
     pagesEl.appendChild(d);
   });
-  const chars = [...(st.title + st.body).replace(/__|\s/g,'')].length;
+  const chars = [...(st.title + st.body).replace(/__|~~|\s/g,'')].length;
   $('count').textContent = `${chars} 字`;
   $('pvInfo').textContent = `共 ${canvases.length} 张 · ${RATIOS[st.ratio].join('×')}`;
   $('dlAll').textContent = useShare() ? (canvases.length > 1 ? `存全部 ${canvases.length} 张` : '存图') : (canvases.length > 1 ? `下载全部 ${canvases.length} 张` : '下载图片');
 }
 
 function fileName(i){
-  const base = (st.title.trim() || st.body.replace(/__/g,'').trim().slice(0,12) || '文字海报').replace(/[\\/:*?"<>|\s]+/g,'');
+  const base = (st.title.trim() || st.body.replace(/__|~~/g,'').trim().slice(0,12) || '文字海报').replace(/[\\/:*?"<>|\s]+/g,'');
   return canvases.length > 1 ? `${base}-${i+1}.png` : `${base}.png`;
 }
 function download(i){
@@ -925,27 +940,31 @@ $('convUndo').onclick = () => {
 $('body').addEventListener('input', () => { convUndo = null; $('convUndo').disabled = true; });
 $('title').addEventListener('input', () => { convUndo = null; $('convUndo').disabled = true; });
 
-/* 马克笔强调按钮：在选取的文字前后加 / 去掉 __ */
-$('ulBtn').addEventListener('pointerdown', e => e.preventDefault());   // 不让文字框失去选取
-$('ulBtn').onclick = () => {
+/* 强调按钮：在选取的文字前后加 / 去掉标记（__ 马克笔，~~ 底线） */
+function toggleMark(d){
   const ta = $('body'), v = ta.value; let a = ta.selectionStart, b = ta.selectionEnd;
   if (a === b) { $('ulTip').textContent = '请先在正文里选取要强调的字'; ta.focus(); return; }
   let out, na, nb;
-  if (v.slice(a-2, a) === '__' && v.slice(b, b+2) === '__') {           // 已经有底线 → 取消
-    out = v.slice(0, a-2) + v.slice(a, b) + v.slice(b+2); na = a-2; nb = b-2;
+  if (v.slice(a-d.length, a) === d && v.slice(b, b+d.length) === d) {      // 已经有标记 → 取消
+    out = v.slice(0, a-d.length) + v.slice(a, b) + v.slice(b+d.length); na = a-d.length; nb = b-d.length;
   } else {
     const sel = v.slice(a, b);
-    if (/^__[\s\S]*__$/.test(sel) && sel.length > 4) { const t = sel.slice(2, -2); out = v.slice(0,a) + t + v.slice(b); na = a; nb = a + t.length; }
+    const wrapRe = new RegExp('^' + d + '[\\s\\S]*' + d + '$');
+    if (wrapRe.test(sel) && sel.length > d.length*2) { const t = sel.slice(d.length, -d.length); out = v.slice(0,a) + t + v.slice(b); na = a; nb = a + t.length; }
     else {
-      const clean = sel.replace(/__/g, '');
-      const t = clean.split('\n').map(l => l.trim() ? '__' + l + '__' : l).join('\n');
-      out = v.slice(0,a) + t + v.slice(b); na = a + (t.startsWith('__') ? 2 : 0); nb = a + t.length - (t.endsWith('__') ? 2 : 0);
+      const clean = sel.split(d).join('');
+      const t = clean.split('\n').map(l => l.trim() ? d + l + d : l).join('\n');
+      out = v.slice(0,a) + t + v.slice(b); na = a + (t.startsWith(d) ? d.length : 0); nb = a + t.length - (t.endsWith(d) ? d.length : 0);
     }
   }
   ta.value = out; ta.focus(); ta.setSelectionRange(na, nb);
   $('ulTip').textContent = '先选取正文里的字再按；再按一次可取消';
   st.body = out; update();
-};
+}
+$('ulBtn').addEventListener('pointerdown', e => e.preventDefault());   // 不让文字框失去选取
+$('ulLineBtn').addEventListener('pointerdown', e => e.preventDefault());
+$('ulBtn').onclick = () => toggleMark('__');
+$('ulLineBtn').onclick = () => toggleMark('~~');
 
 /* App 安装 */
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
