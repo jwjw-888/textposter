@@ -522,6 +522,11 @@ function drawLine(ctx, line, x0, yMid, maxW, align, fs, ulColor, stroke){
   }
   const xs = []; let cx = x;
   for (const t of line.toks) { xs.push(cx); cx += t.w + gap; }
+  // 顺序：描边 → 马克笔（盖住描边）→ 字
+  if (stroke && stroke.w > 0) {                     // 描边：先画外框，再盖上字
+    ctx.lineJoin = 'round'; ctx.lineWidth = stroke.w * 2; ctx.strokeStyle = stroke.c;
+    line.toks.forEach((t, i) => ctx.strokeText(t.t, xs[i], yMid));
+  }
   if (ulColor) {                                    // 先画马克笔再画字
     const fill = ctx.fillStyle; ctx.fillStyle = ulColor;
     const th = fs * 1.12, uy = yMid - fs * 0.56, ext = fs * 0.1;     // 整个字都盖住
@@ -533,10 +538,6 @@ function drawLine(ctx, line, x0, yMid, maxW, align, fs, ulColor, stroke){
       i = j;
     }
     ctx.fillStyle = fill;
-  }
-  if (stroke && stroke.w > 0) {                     // 描边：先画外框，再盖上字
-    ctx.lineJoin = 'round'; ctx.lineWidth = stroke.w * 2; ctx.strokeStyle = stroke.c;
-    line.toks.forEach((t, i) => ctx.strokeText(t.t, xs[i], yMid));
   }
   line.toks.forEach((t, i) => ctx.fillText(t.t, xs[i], yMid));
   return {x0: align==='center' ? x0 + (maxW-total)/2 : x0 + line.indent, w: total + gap * Math.max(0,line.toks.length-1)};
