@@ -151,6 +151,7 @@
       <div class="fstatus" id="stkStatus" style="margin:6px 0 0"></div>
       <div id="stkEdit" hidden>
         <div class="row" style="margin-top:10px"><span>大小</span><input type="range" id="stkSize" min="4" max="120" step="1"><b class="val" id="stkSizeV"></b></div>
+        <div class="checks"><label class="check"><input type="checkbox" id="stkClear" checked>去除白底（透明）</label></div>
         <div class="row"><span>图案</span><button type="button" class="linkbtn" id="stkDel">删除这个图案</button></div>
       </div>
       <div class="fstatus" style="margin:6px 0 0">在预览图上拖动可以移动；拖右下角的点可以放大缩小。</div>
@@ -626,13 +627,41 @@ function hexA(hex, a){
 }
 
 /* 图案（贴纸）：位置和大小用占整张图的比例记录，换比例也不会跑位 */
-const STK_IMGS = {};
+const STK_IMGS = {}, STK_RAW = {};
+/* 去除白底：只处理和图的边缘相连的白色，画面中间的白色保留 */
+function clearWhite(src){
+  const W = src.width, H = src.height, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d'); ctx.drawImage(src, 0, 0);
+  const im = ctx.getImageData(0, 0, W, H), d = im.data, n = W*H;
+  const isBg = i => { const r=d[i*4], g=d[i*4+1], b=d[i*4+2], mn=Math.min(r,g,b), mx=Math.max(r,g,b); return d[i*4+3] > 0 && mn >= 226 && mx - mn <= 28; };
+  const seen = new Uint8Array(n), q = new Int32Array(n); let h = 0, t = 0;
+  const push = i => { if (!seen[i] && isBg(i)) { seen[i] = 1; q[t++] = i; } };
+  for (let x = 0; x < W; x++) { push(x); push((H-1)*W + x); }
+  for (let y = 0; y < H; y++) { push(y*W); push(y*W + W-1); }
+  while (h < t) {
+    const i = q[h++], x = i % W, y = (i - x) / W;
+    if (x > 0) push(i-1); if (x < W-1) push(i+1);
+    if (y > 0) push(i-W); if (y < H-1) push(i+W);
+  }
+  for (let i = 0; i < n; i++) if (seen[i]) d[i*4+3] = 0;
+  ctx.putImageData(im, 0, 0);
+  return c;
+}
+async function clearedBlob(blob){
+  const bmp = await createImageBitmap(blob);
+  const c = clearWhite(bmp);
+  return new Promise(r => c.toBlob(r, 'image/png'));
+}
 let selStk = null, stkDrag = null, swallowClick = false;
-function loadSticker(rec){
+function loadImg(blob){
   return new Promise(res => { const img = new Image();
-    img.onload = () => { STK_IMGS[rec.id] = img; res(img); };
-    img.onerror = () => res(null);
-    img.src = URL.createObjectURL(rec.blob); });
+    img.onload = () => res(img); img.onerror = () => res(null);
+    img.src = URL.createObjectURL(blob); });
+}
+async function loadSticker(rec){
+  STK_IMGS[rec.id] = await loadImg(rec.blob);
+  STK_RAW[rec.id] = rec.orig ? await loadImg(rec.orig) : STK_IMGS[rec.id];
+  return STK_IMGS[rec.id];
 }
 function stkBox(sk, W, H){
   const w = sk.w * W, h = w * sk.ar;
@@ -699,7 +728,7 @@ function drawPage(ctx, st, W, H, L, pi, opts){
 
   // 图案：最上层
   for (const sk of (st.stickers || [])) {
-    const img = STK_IMGS[sk.id]; if (!img) continue;
+    const img = (sk.keepBg ? STK_RAW : STK_IMGS)[sk.id]; if (!img) continue;
     const b = stkBox(sk, W, H); ctx.drawImage(img, b.x, b.y, b.w, b.h);
   }
   if (opts && opts.preview) {                       // 只在预览显示选取框，下载的图没有
@@ -948,7 +977,7 @@ function startStkDrag(c, e, mode, sk, p, W, H){
 function syncStkPanel(){
   const sk = selectedSk();
   $('stkEdit').hidden = !sk;
-  if (sk) { $('stkSize').value = Math.round(sk.w * 100); $('stkSizeV').textContent = Math.round(sk.w * 100) + '%'; }
+  if (sk) { $('stkSize').value = Math.round(sk.w * 100); $('stkSizeV').textContent = Math.round(sk.w * 100) + '%'; $('stkClear').checked = !sk.keepBg; }
 }
 
 function render(){
@@ -1094,8 +1123,9 @@ $('stkFile').onchange = async e => {
     const max = 1200, sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width*sc)); c.height = Math.max(1, Math.round(bmp.height*sc));
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    const blob = await new Promise(r => c.toBlob(r, file.type === 'image/png' ? 'image/png' : 'image/jpeg', .92));
-    const rec = {id: 'stk' + Date.now(), blob, ar: c.height / c.width};
+    const orig = await new Promise(r => c.toBlob(r, file.type === 'image/png' ? 'image/png' : 'image/jpeg', .92));
+    const blob = await new Promise(r => clearWhite(c).toBlob(r, 'image/png'));
+    const rec = {id: 'stk' + Date.now(), blob, orig, ar: c.height / c.width};
     await loadSticker(rec);
     let msg = '已加入图案';
     try { await DB.put(rec, 'stickers'); } catch(err){ msg = '已加入图案（这个浏览器不让保存，关掉网页后要重新上传）'; }
@@ -1109,11 +1139,15 @@ $('stkSize').oninput = e => {
   sk.w = +e.target.value / 100; $('stkSizeV').textContent = e.target.value + '%';
   repaint(); update();
 };
+$('stkClear').onchange = e => {
+  const sk = selectedSk(); if (!sk) return;
+  sk.keepBg = !e.target.checked; repaint(); update();
+};
 $('stkDel').onclick = async () => {
   if (!selStk) return;
   const id = selStk;
   st.stickers = (st.stickers || []).filter(s => s.id !== id);
-  selStk = null; delete STK_IMGS[id];
+  selStk = null; delete STK_IMGS[id]; delete STK_RAW[id];
   await DB.del(id, 'stickers').catch(()=>{});
   update();
 };
@@ -1164,6 +1198,9 @@ buildAllSwatches();
   try { for (const rec of await DB.all('images')) await registerImage(rec).catch(()=>{}); } catch(e){}
   try {
     const recs = await DB.all('stickers');
+    for (const rec of recs) {                        // 旧版存的图没有透明版，这里补做一次
+      if (!rec.orig) { rec.orig = rec.blob; rec.blob = await clearedBlob(rec.blob).catch(() => rec.blob); DB.put(rec, 'stickers').catch(()=>{}); }
+    }
     await Promise.all(recs.map(loadSticker));
     const before = (st.stickers || []).length;
     st.stickers = (st.stickers || []).filter(sk => STK_IMGS[sk.id]);   // 找不到图的图案就移除
