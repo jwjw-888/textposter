@@ -142,6 +142,20 @@
       </div>
     </section>
 
+    <section class="panel" id="c-stk">
+      <h2 class="section-title">图案</h2>
+      <div class="tpls">
+        <button type="button" class="tpl add" id="stkBtn"><div class="box">＋</div>加入图案</button>
+      </div>
+      <input type="file" id="stkFile" accept="image/*" hidden>
+      <div class="fstatus" id="stkStatus" style="margin:6px 0 0"></div>
+      <div id="stkEdit" hidden>
+        <div class="row" style="margin-top:10px"><span>大小</span><input type="range" id="stkSize" min="4" max="120" step="1"><b class="val" id="stkSizeV"></b></div>
+        <div class="row"><span>图案</span><button type="button" class="linkbtn" id="stkDel">删除这个图案</button></div>
+      </div>
+      <div class="fstatus" style="margin:6px 0 0">在预览图上拖动可以移动；拖右下角的点可以放大缩小。</div>
+    </section>
+
     <section class="panel" id="c-tpl">
       <h2 class="section-title">背景模板</h2>
       <div class="tpls" id="tpls"></div>
@@ -246,8 +260,8 @@ function ensureFont(key){
   return f.loading;
 }
 const DB = {
-  open(){ return new Promise((res, rej) => { const r = indexedDB.open('textposter', 2);
-    r.onupgradeneeded = () => { for (const n of ['fonts','images']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, {keyPath:'id'}); };
+  open(){ return new Promise((res, rej) => { const r = indexedDB.open('textposter', 3);
+    r.onupgradeneeded = () => { for (const n of ['fonts','images','stickers']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, {keyPath:'id'}); };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
   async run(mode, fn, store = 'fonts'){ const db = await this.open(); return new Promise((res, rej) => {
     const tx = db.transaction(store, mode); const out = fn(tx.objectStore(store));
@@ -428,6 +442,7 @@ const DEFAULTS = {
   color:null, bg:null, indent:false, marker:true, showDate:false,
 };
 let st = {...DEFAULTS};
+window.__dbg = () => ({st, selStk, STK_IMGS, exportCanvas});
 try { const s = JSON.parse(localStorage.getItem('textposter') || 'null'); if (s) st = {...DEFAULTS, ...s}; } catch(e){}
 /* 已移除的模板，旧的设定自动改用「黄色横线」 */
 const GONE_TPLS = ['cream','peach','sky','matcha','letter','plain','comicRed'];
@@ -610,7 +625,22 @@ function hexA(hex, a){
   return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`;
 }
 
-function drawPage(ctx, st, W, H, L, pi){
+/* 图案（贴纸）：位置和大小用占整张图的比例记录，换比例也不会跑位 */
+const STK_IMGS = {};
+let selStk = null, stkDrag = null, swallowClick = false;
+function loadSticker(rec){
+  return new Promise(res => { const img = new Image();
+    img.onload = () => { STK_IMGS[rec.id] = img; res(img); };
+    img.onerror = () => res(null);
+    img.src = URL.createObjectURL(rec.blob); });
+}
+function stkBox(sk, W, H){
+  const w = sk.w * W, h = w * sk.ar;
+  return {x: sk.cx * W - w/2, y: sk.cy * H - h/2, w, h};
+}
+function selectedSk(){ return (st.stickers || []).find(s => s.id === selStk) || null; }
+
+function drawPage(ctx, st, W, H, L, pi, opts){
   const tpl = tplById(st.tpl), color = textColorFor(st, tpl);
   const tcolor = st.titleColor || color, mark = st.markColor || tpl.accent;
   const ul = hexA(st.ulColor || mark, tpl.id === 'night' && !st.ulColor && !st.markColor ? .55 : .6);
@@ -666,16 +696,48 @@ function drawPage(ctx, st, W, H, L, pi){
   if (total > 1) right.push(`${pi+1}/${total}`);
   if (right.length) { ctx.textAlign = 'right'; ctx.fillText(right.join('  ·  '), W - pad.r, fy); }
   ctx.textAlign = 'left';
+
+  // 图案：最上层
+  for (const sk of (st.stickers || [])) {
+    const img = STK_IMGS[sk.id]; if (!img) continue;
+    const b = stkBox(sk, W, H); ctx.drawImage(img, b.x, b.y, b.w, b.h);
+  }
+  if (opts && opts.preview) {                       // 只在预览显示选取框，下载的图没有
+    const sk = selectedSk();
+    if (sk) {
+      const b = stkBox(sk, W, H), lw = Math.max(2, W/400), hs = Math.max(18, W/40);
+      ctx.save();
+      ctx.strokeStyle = '#2f7cf6'; ctx.lineWidth = lw; ctx.setLineDash([lw*4, lw*3]);
+      ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.setLineDash([]);
+      ctx.fillStyle = '#fff'; ctx.fillRect(b.x+b.w-hs/2, b.y+b.h-hs/2, hs, hs);
+      ctx.strokeRect(b.x+b.w-hs/2, b.y+b.h-hs/2, hs, hs);
+      ctx.restore();
+    }
+  }
 }
 
-function renderAll(st){
+function renderAll(st, preview){
   const [W,H] = RATIOS[st.ratio];
   const L = layout(st, W, H);
   return L.pages.map((_, i) => {
     const c = document.createElement('canvas'); c.width = W; c.height = H;
-    drawPage(c.getContext('2d'), st, W, H, L, i);
+    drawPage(c.getContext('2d'), st, W, H, L, i, {preview});
     return c;
   });
+}
+/* 下载用的图：不含选取框 */
+function exportCanvas(i){
+  const [W,H] = RATIOS[st.ratio];
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  drawPage(c.getContext('2d'), st, W, H, layout(st, W, H), i);
+  return c;
+}
+/* 只重画预览（不重建页面，拖动时不会断开指针） */
+function repaint(){
+  const [W,H] = RATIOS[st.ratio], L = layout(st, W, H);
+  canvases.forEach((c, i) => drawPage(c.getContext('2d'), st, W, H, L, i, {preview:true}));
+  canvases.forEach(c => c.style.touchAction = selStk ? 'none' : '');
+  syncStkPanel();
 }
 
 /* ---------- 界面 ---------- */
@@ -835,14 +897,69 @@ let timer = 0;
 const loadFonts = () => Promise.all([st.font, titleFontOf(st)].map(k => ensureFont(k).catch(()=>{})));
 function update(){ clearTimeout(timer); timer = setTimeout(() => loadFonts().then(render), 80); save(); }
 
+function canvasPt(c, e){
+  const r = c.getBoundingClientRect(), W = c.width, H = c.height;
+  return {x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height, sx: W / r.width};
+}
+function bindStickerPointer(c){
+  c.onpointerdown = e => {
+    const W = c.width, H = c.height, p = canvasPt(c, e), list = st.stickers || [];
+    swallowClick = false;
+    const sel = selectedSk();
+    if (sel) {                                          // 右下角的点：缩放
+      const b = stkBox(sel, W, H), tol = 28 * p.sx;
+      if (Math.hypot(p.x - (b.x + b.w), p.y - (b.y + b.h)) < tol) { swallowClick = true; return startStkDrag(c, e, 'resize', sel, p, W, H); }
+    }
+    for (let k = list.length - 1; k >= 0; k--) {        // 点到图案：选取并移动
+      const sk = list[k], b = stkBox(sk, W, H);
+      if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { selStk = sk.id; swallowClick = true; return startStkDrag(c, e, 'move', sk, p, W, H); }
+    }
+    if (selStk) { selStk = null; repaint(); }
+  };
+  c.onpointermove = e => {
+    if (!stkDrag || stkDrag.c !== c) return;
+    const p = canvasPt(c, e), sk = (st.stickers || []).find(s => s.id === stkDrag.id);
+    if (!sk) return;
+    const dx = p.x - stkDrag.x0, dy = p.y - stkDrag.y0, o = stkDrag.orig;
+    if (stkDrag.mode === 'move') {
+      sk.cx = Math.min(1, Math.max(0, o.cx + dx / stkDrag.W));
+      sk.cy = Math.min(1, Math.max(0, o.cy + dy / stkDrag.H));
+    } else {                                            // 左上角固定，拖右下角改大小
+      const left = o.cx - o.w / 2;
+      sk.w = Math.min(1.2, Math.max(0.04, o.w + dx / stkDrag.W));
+      sk.cx = left + sk.w / 2;
+    }
+    repaint();
+  };
+  const end = e => {
+    if (!stkDrag || stkDrag.c !== c) return;
+    stkDrag = null; c.style.touchAction = selStk ? 'none' : '';
+    update();
+  };
+  c.onpointerup = end; c.onpointercancel = end;
+}
+function startStkDrag(c, e, mode, sk, p, W, H){
+  stkDrag = {c, mode, id: sk.id, x0: p.x, y0: p.y, W, H, orig: {cx: sk.cx, cy: sk.cy, w: sk.w}};
+  try { c.setPointerCapture(e.pointerId); } catch(err){}
+  c.style.touchAction = 'none';
+  repaint();
+}
+/* 图案控制面板：没选图案时隐藏细部控制 */
+function syncStkPanel(){
+  const sk = selectedSk();
+  $('stkEdit').hidden = !sk;
+  if (sk) { $('stkSize').value = Math.round(sk.w * 100); $('stkSizeV').textContent = Math.round(sk.w * 100) + '%'; }
+}
+
 function render(){
-  canvases = renderAll(st);
+  canvases = renderAll(st, true);
   pagesEl.innerHTML = '';
   canvases.forEach((c, i) => {
     const d = document.createElement('div'); d.className = 'page';
     d.appendChild(c);
+    bindStickerPointer(c);
     if (canvases.length > 1) { const n = document.createElement('span'); n.className = 'no'; n.textContent = `${i+1}/${canvases.length}`; d.appendChild(n); }
-    d.onclick = () => openModal(i);
+    d.onclick = () => { if (swallowClick) { swallowClick = false; return; } openModal(i); };
     pagesEl.appendChild(d);
   });
   const chars = [...(st.title + st.body).replace(/__|~~|\s/g,'')].length;
@@ -856,7 +973,7 @@ function fileName(i){
   return canvases.length > 1 ? `${base}-${i+1}.png` : `${base}.png`;
 }
 function download(i){
-  return new Promise(res => canvases[i].toBlob(blob => {
+  return new Promise(res => exportCanvas(i).toBlob(blob => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName(i);
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => { URL.revokeObjectURL(a.href); res(); }, 400);
@@ -864,14 +981,14 @@ function download(i){
 }
 
 let modalIdx = 0;
-function openModal(i){ modalIdx = i; $('modalImg').src = canvases[i].toDataURL('image/png'); $('modal').classList.add('show'); }
+function openModal(i){ modalIdx = i; $('modalImg').src = exportCanvas(i).toDataURL('image/png'); $('modal').classList.add('show'); }
 $('modalClose').onclick = () => $('modal').classList.remove('show');
 $('modal').onclick = e => { if (e.target === $('modal')) $('modal').classList.remove('show'); };
 /* iPhone 不能直接下载到相册，所以用分享选单（选「储存影像」）；Android 和电脑直接下载 */
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isTouch = matchMedia('(pointer:coarse)').matches;
 const useShare = () => isTouch && isIOS;
-const toFile = i => new Promise(res => canvases[i].toBlob(b => res(new File([b], fileName(i), {type:'image/png'})), 'image/png'));
+const toFile = i => new Promise(res => exportCanvas(i).toBlob(b => res(new File([b], fileName(i), {type:'image/png'})), 'image/png'));
 async function saveImages(list){
   if (useShare() && navigator.canShare) {
     const files = await Promise.all(list.map(toFile));
@@ -966,6 +1083,41 @@ $('ulLineBtn').addEventListener('pointerdown', e => e.preventDefault());
 $('ulBtn').onclick = () => toggleMark('__');
 $('ulLineBtn').onclick = () => toggleMark('~~');
 
+$('stkBtn').onclick = () => $('stkFile').click();
+$('stkFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  const tip = t => $('stkStatus').textContent = t || '';
+  tip('正在读取图片…');
+  try {
+    const bmp = await createImageBitmap(file);
+    const max = 1200, sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width*sc)); c.height = Math.max(1, Math.round(bmp.height*sc));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, file.type === 'image/png' ? 'image/png' : 'image/jpeg', .92));
+    const rec = {id: 'stk' + Date.now(), blob, ar: c.height / c.width};
+    await loadSticker(rec);
+    let msg = '已加入图案';
+    try { await DB.put(rec, 'stickers'); } catch(err){ msg = '已加入图案（这个浏览器不让保存，关掉网页后要重新上传）'; }
+    if (!st.stickers) st.stickers = [];
+    st.stickers.push({id: rec.id, cx: .5, cy: .5, w: .4, ar: rec.ar});
+    selStk = rec.id; tip(msg); update();
+  } catch(err) { tip('这个文件无法读取，请换一张图片'); }
+};
+$('stkSize').oninput = e => {
+  const sk = selectedSk(); if (!sk) return;
+  sk.w = +e.target.value / 100; $('stkSizeV').textContent = e.target.value + '%';
+  repaint(); update();
+};
+$('stkDel').onclick = async () => {
+  if (!selStk) return;
+  const id = selStk;
+  st.stickers = (st.stickers || []).filter(s => s.id !== id);
+  selStk = null; delete STK_IMGS[id];
+  await DB.del(id, 'stickers').catch(()=>{});
+  update();
+};
+
 /* App 安装 */
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 let deferredPrompt = null;
@@ -1010,6 +1162,13 @@ buildAllSwatches();
 (async () => {
   try { for (const rec of await DB.all()) registerCustom(rec); } catch(e){}
   try { for (const rec of await DB.all('images')) await registerImage(rec).catch(()=>{}); } catch(e){}
+  try {
+    const recs = await DB.all('stickers');
+    await Promise.all(recs.map(loadSticker));
+    const before = (st.stickers || []).length;
+    st.stickers = (st.stickers || []).filter(sk => STK_IMGS[sk.id]);   // 找不到图的图案就移除
+    if (st.stickers.length !== before) update();
+  } catch(e){ st.stickers = (st.stickers || []).filter(sk => STK_IMGS[sk.id]); }
   if (st.tpl.startsWith('img:') && !IMGS[st.tpl]) st.tpl = 'legal';
   if (!FONTS[st.font]) st.font = 'sans';
   if (st.titleFont && !FONTS[st.titleFont]) st.titleFont = '';
