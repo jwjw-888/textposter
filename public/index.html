@@ -361,12 +361,14 @@ const TPLS = [
   }},
 ];
 /* 内置底图：图片预先载入，载入后自动重画 */
-function photoTpl(id, name, file, base, text, accent){
+function photoTpl(id, name, file, base, text, accent, stretch){
   const img = new Image(); img.src = 'bg/' + file;
   img.onload = () => { try { render(); } catch(e){} };
   return {id, name, image:true, base, text, accent, bg(c,W,H){
     c.fillStyle = base; c.fillRect(0,0,W,H);
-    if (img.complete && img.naturalWidth){ const sc = Math.max(W/img.naturalWidth, H/img.naturalHeight), w = img.naturalWidth*sc, h = img.naturalHeight*sc;
+    if (img.complete && img.naturalWidth){
+      if (stretch) { c.drawImage(img, 0, 0, W, H); return; }       // 黑板：整张拉满，木框留在四周
+      const sc = Math.max(W/img.naturalWidth, H/img.naturalHeight), w = img.naturalWidth*sc, h = img.naturalHeight*sc;
       c.drawImage(img,(W-w)/2,(H-h)/2,w,h); }
   }};
 }
@@ -379,6 +381,7 @@ TPLS.push(
   photoTpl('dotsGreenLight', '浅绿点', 'dots-green-light.jpg', '#4fc06a', '#0e2a18', '#ffd84d'),
   photoTpl('concrete', '水泥墙', 'concrete.jpg', '#e6e6e2', '#262626', '#ffd84d'),
   photoTpl('paperLegal2', '照片横线纸二', 'paper-legal-2.jpg', '#f5dc76', '#2b2620', '#8fbcff'),
+  photoTpl('chalkboard', '黑板', 'chalkboard.jpg', '#2f5a48', '#f4f4ee', '#ffd84d', true),
 );
 function rays(c,W,H,cx,cy,n,colors){                       // 放射状色块
   const R = Math.hypot(W,H), step = Math.PI*2/n;
