@@ -607,23 +607,23 @@ function drawLine(ctx, line, x0, yMid, maxW, align, fs, ulColor, stroke, under, 
   return {x0: align==='center' ? x0 + (maxW-total)/2 : x0 + line.indent, w: total + gap * Math.max(0,line.toks.length-1)};
 }
 
-/* 粉笔字（细粉笔）：边缘粗糙、字身有颗粒、少量断点、横向笔触 */
+/* 粉笔字（粗粉笔）：边缘粗糙、颗粒明显、较多断点、横向笔触 */
 function chalkAlpha(mask, W, H, seed){
   const R = rng(seed), N = W*H, a = new Float32Array(N);
   for (let i=0;i<N;i++) a[i] = mask[i*4+3]/255;
-  const streak = new Float32Array(N), rowR = new Float32Array(W), SL = 6;
+  const streak = new Float32Array(N), rowR = new Float32Array(W), SL = 12;
   for (let y=0;y<H;y++){
     for (let x=0;x<W;x++) rowR[x] = R();
     for (let x=0;x<W;x++){ let s=0,c=0; for (let k=-SL;k<=SL;k++){ const xx=x+k; if(xx>=0&&xx<W){ s+=rowR[xx]; c++; } } streak[y*W+x]=s/c; }
   }
   const blur = new Float32Array(N);
-  for (let y=0;y<H;y++) for (let x=0;x<W;x++){ let s=0,c=0; for (let dy=-1;dy<=1;dy++) for (let dx=-1;dx<=1;dx++){ const xx=x+dx,yy=y+dy; if(xx>=0&&xx<W&&yy>=0&&yy<H){ s+=a[yy*W+xx]; c++; } } blur[y*W+x]=s/c; }
+  for (let y=0;y<H;y++) for (let x=0;x<W;x++){ let s=0,c=0; for (let dy=-2;dy<=2;dy++) for (let dx=-2;dx<=2;dx++){ const xx=x+dx,yy=y+dy; if(xx>=0&&xx<W&&yy>=0&&yy<H){ s+=a[yy*W+xx]; c++; } } blur[y*W+x]=s/c; }
   const out = new Uint8ClampedArray(N);
   for (let i=0;i<N;i++){
     const v = blur[i]; if (v <= 0.02) continue;
-    if (v + (R()-0.5)*0.9 < 0.5) continue;               // 边缘粗糙
-    if (R() < 0.02 * (1 - streak[i])) continue;           // 断点
-    const grain = 1 - 0.35 * (1 - streak[i]);             // 颗粒和笔触
+    if (v + (R()-0.5)*1.5 < 0.5) continue;               // 边缘粗糙
+    if (R() < 0.09 * (1 - streak[i])) continue;           // 断点
+    const grain = 1 - 0.7 * (1 - streak[i]);              // 颗粒和笔触
     out[i] = Math.min(255, a[i] * grain * 1.1 * 255);
   }
   return out;
