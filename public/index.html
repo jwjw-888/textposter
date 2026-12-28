@@ -193,6 +193,7 @@
       <h3 class="sub">标题</h3>
       <div class="row" style="align-items:flex-start"><span style="padding-top:6px">字体</span><div class="seg" id="tfont"></div></div>
       <div class="row"><span>字号</span><input type="range" id="titleSize" min="40" max="240" step="1"><b class="val" id="titleSizeV"></b></div>
+      <div class="row"><span>字距</span><input type="range" id="titleSpacing" min="-10" max="40" step="1"><b class="val" id="titleSpacingV"></b></div>
       <div class="row"><span>下方间距</span><input type="range" id="titleGap" min="0" max="2" step="0.1"><b class="val" id="titleGapV"></b></div>
       <div class="row"><span>颜色</span><div class="swatches" id="tcolors"></div></div>
       <div class="row"><span>标示笔</span><div class="swatches" id="mcolors"></div></div>
@@ -209,6 +210,7 @@
       <div class="fstatus" id="fstatus"></div>
       <input type="file" id="fontFile" accept=".ttf,.otf,.woff,.woff2" hidden>
       <div class="row"><span>字号</span><input type="range" id="fontSize" min="34" max="200" step="1"><b class="val" id="fontSizeV"></b></div>
+      <div class="row"><span>字距</span><input type="range" id="bodySpacing" min="-10" max="40" step="1"><b class="val" id="bodySpacingV"></b></div>
       <div class="row"><span>行距</span><input type="range" id="lineHeight" min="1.3" max="2.4" step="0.05"><b class="val" id="lineHeightV"></b></div>
       <div class="row"><span>颜色</span><div class="swatches" id="colors"></div></div>
       <div class="row"><span>马克笔</span><div class="swatches" id="ucolors"></div></div>
@@ -462,7 +464,7 @@ const tplById = id => TPLS.find(t=>t.id===id) || IMGS[id] || TPLS[0];
 const DEFAULTS = {
   title:'把日子过成喜欢的样子',
   body:'不用急着变成别人期待的样子。\n\n慢慢来，按自己的节奏，把每一件小事做好：早上给自己泡一杯热茶，下班路上看一眼晚霞，睡前写下今天值得开心的三件事。\n\n生活不会一下子变好，但会在这些小小的坚持里，一点一点亮起来。',
-  tpl:'legal', font:'sans', ratio:'3:4', align:'justify', fontSize:50, titleSize:72, titleGap:0.4, padTop:null, padBottom:null, padLeft:null, padRight:null, lineHeight:1.8, titleFont:'', titleColor:null, markColor:null, ulColor:null, titleStroke:0, titleStrokeColor:null, bodyStroke:0, bodyStrokeColor:null, titleUl:0, titleUlColor:'#e0302a', bodyUl:0, bodyUlColor:'#e0302a', titleChalk:false, bodyChalk:false,
+  tpl:'legal', font:'sans', ratio:'3:4', align:'justify', fontSize:50, titleSize:72, titleGap:0.4, padTop:null, padBottom:null, padLeft:null, padRight:null, lineHeight:1.8, titleFont:'', titleColor:null, markColor:null, ulColor:null, titleStroke:0, titleStrokeColor:null, bodyStroke:0, bodyStrokeColor:null, titleUl:0, titleUlColor:'#e0302a', bodyUl:0, bodyUlColor:'#e0302a', titleChalk:false, bodyChalk:false, titleSpacing:0, bodySpacing:0,
   color:null, bg:null, indent:false, marker:true, showDate:false,
 };
 let st = {...DEFAULTS};
@@ -484,7 +486,8 @@ const titleWeight = font => (FONTS[font] && FONTS[font].family) ? 400 : 700;
 const titleFontOf = st => (st.titleFont && FONTS[st.titleFont]) ? st.titleFont : st.font;
 const fontStr = (weight,size,font) => `${weight} ${size}px ${(FONTS[font]||FONTS.sans).stack}`;
 
-function wrap(ctx, text, maxW, indentW){
+function wrap(ctx, text, maxW, indentW, ls){
+  ls = ls || 0;
   const lines = []; let cur = [], curW = indentW;
   const push = (last) => {
     while (cur.length && /^\s+$/.test(cur[cur.length-1].t)) { curW -= cur.pop().w; }
@@ -495,8 +498,8 @@ function wrap(ctx, text, maxW, indentW){
   const pushSeg = (str, em, ul) => {
     for (const t of (str.match(TOKEN_RE) || [])) {
       const w = ctx.measureText(t).width;
-      if (w > maxW * 0.9 && t.length > 1) { for (const ch of t) toks.push({t:ch, w:ctx.measureText(ch).width, em, ul}); }
-      else toks.push({t, w, em, ul});
+      if ((ls || (w > maxW * 0.9 && t.length > 1)) && t.length > 1) { for (const ch of t) toks.push({t:ch, w:ctx.measureText(ch).width + ls, em, ul}); }
+      else toks.push({t, w: w + (ls && t.length === 1 ? ls : 0), em, ul});
     }
   };
   const MARK_RE = /__([\s\S]*?)__|~~([\s\S]*?)~~/g; let pos = 0, mm;
@@ -536,7 +539,7 @@ function layout(st, W, H){
   const title = st.title.trim();
   if (title) {
     mctx.font = fontStr(titleWeight(titleFontOf(st)), tfs, titleFontOf(st));
-    for (const ln of wrap(mctx, title, cw, 0)) items.push({kind:'title', h:tlh, g:tfs, line:ln});
+    for (const ln of wrap(mctx, title, cw, 0, st.titleSpacing / 100 * tfs)) items.push({kind:'title', h:tlh, g:tfs, line:ln});
     items.push({kind:'space', h: fs * st.titleGap});
   }
   mctx.font = fontStr(400, fs, st.font);
@@ -544,7 +547,7 @@ function layout(st, W, H){
   const paras = st.body.replace(/\r/g,'').split('\n');
   paras.forEach((p, i) => {
     if (!p.trim()) { items.push({kind:'space', h: lh * 0.6}); return; }
-    for (const ln of wrap(mctx, p.trim(), cw, indentW)) items.push({kind:'body', h:lh, g:fs, line:ln});
+    for (const ln of wrap(mctx, p.trim(), cw, indentW, st.bodySpacing / 100 * fs)) items.push({kind:'body', h:lh, g:fs, line:ln});
     if (i < paras.length-1 && paras[i+1].trim()) items.push({kind:'space', h: lh * 0.25});
   });
 
@@ -1242,6 +1245,11 @@ for (const k of ['padTop','padBottom','padLeft','padRight']) $(k).addEventListen
 $('padReset').onclick = () => { st.padTop = st.padBottom = st.padLeft = st.padRight = null; syncPad(); update(); };
 for (const k of ['titleSize','titleGap','fontSize','lineHeight']) {
   const show = () => $(k+'V').textContent = k === 'lineHeight' ? (+st[k]).toFixed(2) : k === 'titleGap' ? (+st[k]).toFixed(1) : st[k];
+  $(k).value = st[k]; show();
+  $(k).addEventListener('input', e => { st[k] = +e.target.value; show(); update(); });
+}
+for (const k of ['titleSpacing','bodySpacing']) {
+  const show = () => $(k+'V').textContent = st[k] === 0 ? '标准' : (st[k] > 0 ? '+' : '') + st[k] + '%';
   $(k).value = st[k]; show();
   $(k).addEventListener('input', e => { st[k] = +e.target.value; show(); update(); });
 }
