@@ -202,6 +202,7 @@
       <div class="row"><span>底线</span><input type="range" id="titleUl" min="0" max="30" step="1"><b class="val" id="titleUlV"></b></div>
       <div class="row"><span>底线颜色</span><div class="swatches" id="tul"></div></div>
       <div class="checks"><label class="check"><input type="checkbox" id="titleChalk">粉笔字</label></div>
+      <div class="row"><span>颗粒粗细</span><input type="range" id="titleChalkGrain" min="1" max="6" step="1"><b class="val" id="titleChalkGrainV"></b></div>
 
       </div>
       <div class="grp g-body">
@@ -219,6 +220,7 @@
       <div class="row"><span>底线</span><input type="range" id="bodyUl" min="0" max="30" step="1"><b class="val" id="bodyUlV"></b></div>
       <div class="row"><span>底线颜色</span><div class="swatches" id="bul"></div></div>
       <div class="checks"><label class="check"><input type="checkbox" id="bodyChalk">粉笔字</label></div>
+      <div class="row"><span>颗粒粗细</span><input type="range" id="bodyChalkGrain" min="1" max="6" step="1"><b class="val" id="bodyChalkGrainV"></b></div>
       <div class="checks">
         <label class="check"><input type="checkbox" id="indent">首行缩进</label>
         <label class="check"><input type="checkbox" id="marker">标题马克笔</label>
@@ -464,7 +466,7 @@ const tplById = id => TPLS.find(t=>t.id===id) || IMGS[id] || TPLS[0];
 const DEFAULTS = {
   title:'把日子过成喜欢的样子',
   body:'不用急着变成别人期待的样子。\n\n慢慢来，按自己的节奏，把每一件小事做好：早上给自己泡一杯热茶，下班路上看一眼晚霞，睡前写下今天值得开心的三件事。\n\n生活不会一下子变好，但会在这些小小的坚持里，一点一点亮起来。',
-  tpl:'legal', font:'sans', ratio:'3:4', align:'justify', fontSize:50, titleSize:72, titleGap:0.4, padTop:null, padBottom:null, padLeft:null, padRight:null, lineHeight:1.8, titleFont:'', titleColor:null, markColor:null, ulColor:null, titleStroke:0, titleStrokeColor:null, bodyStroke:0, bodyStrokeColor:null, titleUl:0, titleUlColor:'#e0302a', bodyUl:0, bodyUlColor:'#e0302a', titleChalk:false, bodyChalk:false, titleSpacing:0, bodySpacing:0,
+  tpl:'legal', font:'sans', ratio:'3:4', align:'justify', fontSize:50, titleSize:72, titleGap:0.4, padTop:null, padBottom:null, padLeft:null, padRight:null, lineHeight:1.8, titleFont:'', titleColor:null, markColor:null, ulColor:null, titleStroke:0, titleStrokeColor:null, bodyStroke:0, bodyStrokeColor:null, titleUl:0, titleUlColor:'#e0302a', bodyUl:0, bodyUlColor:'#e0302a', titleChalk:false, bodyChalk:false, titleSpacing:0, bodySpacing:0, titleChalkGrain:1, bodyChalkGrain:1,
   color:null, bg:null, indent:false, marker:true, showDate:false,
 };
 let st = {...DEFAULTS};
@@ -605,19 +607,21 @@ function drawLine(ctx, line, x0, yMid, maxW, align, fs, ulColor, stroke, under, 
       i = j + 1;
     }
   }
-  if (chalk) chalkDrawRun(ctx, line.toks.map((t, i) => ({t: t.t, x: xs[i], w: t.w})), yMid, fs, Math.round(yMid*13 + xs[0]));
+  if (chalk) chalkDrawRun(ctx, line.toks.map((t, i) => ({t: t.t, x: xs[i], w: t.w})), yMid, fs, Math.round(yMid*13 + xs[0]), chalk);
   else line.toks.forEach((t, i) => ctx.fillText(t.t, xs[i], yMid));
   return {x0: align==='center' ? x0 + (maxW-total)/2 : x0 + line.indent, w: total + gap * Math.max(0,line.toks.length-1)};
 }
 
 /* 粉笔字（粗粉笔）：边缘粗糙、颗粒明显、较多断点、横向笔触 */
-function chalkAlpha(mask, W, H, seed){
+function chalkAlpha(mask, W, H, seed, gs){
+  gs = Math.max(1, Math.round(gs || 1));
   const R = rng(seed), N = W*H, a = new Float32Array(N);
   for (let i=0;i<N;i++) a[i] = mask[i*4+3]/255;
-  const streak = new Float32Array(N), rowR = new Float32Array(W), SL = 12;
-  for (let y=0;y<H;y++){
+  const streak = new Float32Array(N), rowR = new Float32Array(W), srow = new Float32Array(W), SL = 12;
+  for (let y=0;y<H;y+=gs){                              // 每 gs 行共用一组颗粒
     for (let x=0;x<W;x++) rowR[x] = R();
-    for (let x=0;x<W;x++){ let s=0,c=0; for (let k=-SL;k<=SL;k++){ const xx=x+k; if(xx>=0&&xx<W){ s+=rowR[xx]; c++; } } streak[y*W+x]=s/c; }
+    for (let x=0;x<W;x++){ let s=0,c=0; for (let k=-SL;k<=SL;k++){ const xx=x+k; if(xx>=0&&xx<W){ s+=rowR[xx]; c++; } } srow[x]=s/c; }
+    for (let yy=y; yy<Math.min(H,y+gs); yy++) streak.set(srow, yy*W);
   }
   const blur = new Float32Array(N);
   for (let y=0;y<H;y++) for (let x=0;x<W;x++){ let s=0,c=0; for (let dy=-2;dy<=2;dy++) for (let dx=-2;dx<=2;dx++){ const xx=x+dx,yy=y+dy; if(xx>=0&&xx<W&&yy>=0&&yy<H){ s+=a[yy*W+xx]; c++; } } blur[y*W+x]=s/c; }
@@ -631,7 +635,7 @@ function chalkAlpha(mask, W, H, seed){
   }
   return out;
 }
-function chalkDrawRun(ctx, items, yMid, fs, seed){
+function chalkDrawRun(ctx, items, yMid, fs, seed, gs){
   const first = items[0], last = items[items.length-1];
   const x0 = Math.floor(first.x - fs), x1 = Math.ceil(last.x + last.w + fs);
   const y0 = Math.floor(yMid - fs*0.9), y1 = Math.ceil(yMid + fs*0.9);
@@ -640,7 +644,7 @@ function chalkDrawRun(ctx, items, yMid, fs, seed){
   const mc = m.getContext('2d'); mc.font = ctx.font; mc.textBaseline = 'middle'; mc.fillStyle = ctx.fillStyle;
   for (const it of items) mc.fillText(it.t, it.x - x0, yMid - y0);
   const im = mc.getImageData(0, 0, W, H), d = im.data;
-  const alpha = chalkAlpha(d, W, H, seed);
+  const alpha = chalkAlpha(d, W, H, seed, gs);
   for (let i = 0; i < W*H; i++) d[i*4+3] = alpha[i];
   mc.putImageData(im, 0, 0);
   ctx.drawImage(m, x0, y0);
@@ -770,11 +774,11 @@ function drawPage(ctx, st, W, H, L, pi, opts){
         ctx.fillRect(x - 6, top + tlh/2 + tfs*0.08, total + 12, tfs*0.42);
       }
       ctx.fillStyle = tcolor;
-      drawLine(ctx, it.line, pad.l, top + tlh/2, cw, align, tfs, ul, strokeOf(st.titleStroke, st.titleStrokeColor, tcolor), ulOf(st.titleUl, st.titleUlColor), null, !!st.titleChalk);
+      drawLine(ctx, it.line, pad.l, top + tlh/2, cw, align, tfs, ul, strokeOf(st.titleStroke, st.titleStrokeColor, tcolor), ulOf(st.titleUl, st.titleUlColor), null, st.titleChalk ? st.titleChalkGrain : false);
     } else if (it.kind === 'body') {
       ctx.font = fontStr(400, fs, st.font);
       ctx.fillStyle = color;
-      drawLine(ctx, it.line, pad.l, top + lh/2, cw, st.align, fs, ul, strokeOf(st.bodyStroke, st.bodyStrokeColor, color), null, ulOf(st.bodyUl, st.bodyUlColor), !!st.bodyChalk);
+      drawLine(ctx, it.line, pad.l, top + lh/2, cw, st.align, fs, ul, strokeOf(st.bodyStroke, st.bodyStrokeColor, color), null, ulOf(st.bodyUl, st.bodyUlColor), st.bodyChalk ? st.bodyChalkGrain : false);
     }
   }
 
@@ -1245,6 +1249,11 @@ for (const k of ['padTop','padBottom','padLeft','padRight']) $(k).addEventListen
 $('padReset').onclick = () => { st.padTop = st.padBottom = st.padLeft = st.padRight = null; syncPad(); update(); };
 for (const k of ['titleSize','titleGap','fontSize','lineHeight']) {
   const show = () => $(k+'V').textContent = k === 'lineHeight' ? (+st[k]).toFixed(2) : k === 'titleGap' ? (+st[k]).toFixed(1) : st[k];
+  $(k).value = st[k]; show();
+  $(k).addEventListener('input', e => { st[k] = +e.target.value; show(); update(); });
+}
+for (const k of ['titleChalkGrain','bodyChalkGrain']) {
+  const show = () => $(k+'V').textContent = st[k];
   $(k).value = st[k]; show();
   $(k).addEventListener('input', e => { st[k] = +e.target.value; show(); update(); });
 }
